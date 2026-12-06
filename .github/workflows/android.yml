@@ -34,7 +34,51 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Prepare optional original branding
+        run: |
+          if [ -f app/src/main/assets/brand.png ]; then
+            mkdir -p app/src/main/res/drawable-nodpi
+            cp app/src/main/assets/brand.png app/src/main/res/drawable-nodpi/burser_logo.png
+            rm -f app/src/main/res/drawable-nodpi/burser_logo.jpg
+          fi
+      - name: Validate application JavaScript
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          src=pathlib.Path('app/src/main/assets/index.html').read_text()
+          js='\n'.join(re.findall(r'<script>(.*?)</script>',src,re.S))
+          assert js.strip()
+          pathlib.Path('/tmp/burser-check.js').write_text(js)
+          PY
+          node --check /tmp/burser-check.js
       - run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Render real UI previews
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import pathlib,base64
+          root=pathlib.Path('app/src/main/assets')
+          src=(root/'index.html').read_text()
+          logo=root/'brand.png'
+          if not logo.exists(): logo=pathlib.Path('app/src/main/res/drawable-nodpi/burser_logo.jpg')
+          mime='image/png' if logo.suffix=='.png' else 'image/jpeg'
+          data='data:'+mime+';base64,'+base64.b64encode(logo.read_bytes()).decode()
+          for mode in ['light','dark']:
+              stub='<script>localStorage.setItem("theme","'+mode+'");window.Native={getLogo(){setLogo("'+data+'")},setLight(){},previewIntro(){}};</script>'
+              pathlib.Path('/tmp/burser-'+mode+'.html').write_text(src.replace('</head>',stub+'</head>'))
+          PY
+          BROWSER=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          mkdir -p ui-previews
+          for theme in light dark; do
+            "$BROWSER" --headless --no-sandbox --disable-gpu --hide-scrollbars --allow-file-access-from-files --window-size=430,1080 --force-device-scale-factor=1 --virtual-time-budget=6500 --screenshot="$PWD/ui-previews/$theme.png" "file:///tmp/burser-$theme.html"
+          done
+      - name: Upload UI previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BURSER-Gercek-Arayuz-Onizleme
+          path: ui-previews/*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: BURSER-Fiyatlandirma-V2.3
