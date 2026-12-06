@@ -34,8 +34,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Prepare optional original branding
+      - name: Prepare high resolution branding
         run: |
+          if [ ! -f app/src/main/assets/brand.png ]; then
+            python3 -m pip install --break-system-packages cairosvg
+            python3 -c "import cairosvg; cairosvg.svg2png(url='app/src/main/assets/brand.svg',write_to='app/src/main/assets/brand.png',output_width=1200,output_height=1056)"
+          fi
           if [ -f app/src/main/assets/brand.png ]; then
             mkdir -p app/src/main/res/drawable-nodpi
             cp app/src/main/assets/brand.png app/src/main/res/drawable-nodpi/burser_logo.png
@@ -51,6 +55,16 @@ jobs:
           pathlib.Path('/tmp/burser-check.js').write_text(js)
           PY
           node --check /tmp/burser-check.js
+          node <<'JS'
+          const fs=require('fs'), assert=require('assert'), src=fs.readFileSync('/tmp/burser-check.js','utf8');
+          const factors=eval('('+src.match(/factors=(\{[^}]+\})/)[1]+')');
+          const measureArea=eval('('+src.match(/function measureArea[^\n]+/)[0]+')');
+          const a=measureArea(50,90,'mm');
+          assert.strictEqual(a.cm2,45);assert.strictEqual(a.m2,0.0045);
+          assert.deepStrictEqual(measureArea(5,9,'cm'),a);assert.deepStrictEqual(measureArea(.05,.09,'m'),a);
+          assert.strictEqual(a.cm2*.3,13.5);assert.strictEqual(a.cm2*.3*3000,40500);
+          console.log('PASS: mm/cm/m, 45 cm², 0.0045 m², 40500 TL');
+          JS
       - run: gradle assembleDebug --no-daemon --stacktrace
       - name: Render real UI previews
         continue-on-error: true
@@ -65,12 +79,13 @@ jobs:
           data='data:'+mime+';base64,'+base64.b64encode(logo.read_bytes()).decode()
           for mode in ['light','dark']:
               stub='<script>localStorage.setItem("theme","'+mode+'");window.Native={getLogo(){setLogo("'+data+'")},setLight(){},previewIntro(){}};</script>'
-              pathlib.Path('/tmp/burser-'+mode+'.html').write_text(src.replace('</head>',stub+'</head>'))
+              sample='<script>document.getElementById("w").value=50;document.getElementById("h").value=90;document.getElementById("qty").value=3000;document.getElementById("rate").value=0.3;update();</script>'
+              pathlib.Path('/tmp/burser-'+mode+'.html').write_text(src.replace('</head>',stub+'</head>').replace('</body>',sample+'</body>'))
           PY
           BROWSER=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           mkdir -p ui-previews
           for theme in light dark; do
-            "$BROWSER" --headless --no-sandbox --disable-gpu --hide-scrollbars --allow-file-access-from-files --window-size=430,1080 --force-device-scale-factor=1 --virtual-time-budget=6500 --screenshot="$PWD/ui-previews/$theme.png" "file:///tmp/burser-$theme.html"
+            "$BROWSER" --headless --no-sandbox --disable-gpu --hide-scrollbars --allow-file-access-from-files --window-size=430,1500 --force-device-scale-factor=1 --virtual-time-budget=6500 --screenshot="$PWD/ui-previews/$theme.png" "file:///tmp/burser-$theme.html"
           done
       - name: Upload UI previews
         if: always()
@@ -81,6 +96,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: BURSER-Fiyatlandirma-V2.3
+          name: BURSER-Fiyatlandirma-V2.4
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
