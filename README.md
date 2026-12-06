@@ -1,2 +1,2 @@
-# Burser Doming Studio Mobile V1.0
-Android fiyat hesaplama, özel döküm, KDV, teklif arşivi, PDF teklif ve yaklaşık PDF ölçümü. Varsayılan 0,30 TL/cm². PDF ölçümü onay gerektirir.
+# BURSER Damla Etiket Fiyatlandırma V2.0
+Android test sürümü. Damla etiket ve Baskes, ölçü dönüşümleri, çok satırlı teklif, KDV seçimi, arşiv, logo seçimi ve PDF teklif. PDF/uyumlu AI ve raster önizleme; PSD belge piksel ölçüsü, EPS BoundingBox. CDR/DWG/DXF/SVG/TIFF doğrudan okuyucu garantisi yok; PDF dönüşümü veya manuel ölçü. Otomatik kutular yaklaşık boşluk algılama; kullanıcı doğrulaması gerekir. Fiyatlar kullanıcı tarafından girilir.
