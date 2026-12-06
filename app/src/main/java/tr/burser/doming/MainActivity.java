@@ -1,0 +1,23 @@
+package tr.burser.doming;
+import android.app.Activity;
+import android.content.*;
+import android.os.*;
+import android.graphics.*;
+import android.graphics.pdf.PdfRenderer;
+import android.webkit.*;
+import android.util.Base64;
+import java.io.*;
+import org.json.JSONObject;
+public class MainActivity extends Activity {
+ WebView web; File pdfFile; static final int PICK=41, EXPORT=42; String pending="";
+ @Override public void onCreate(Bundle b){super.onCreate(b); web=new WebView(this); web.setBackgroundColor(0xff071425); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(false); web.getSettings().setAllowContentAccess(false); web.addJavascriptInterface(new Bridge(),"Native"); web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}}); web.loadUrl("file:///android_asset/index.html");}
+ class Bridge {
+ @JavascriptInterface public void pick(){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});}
+ @JavascriptInterface public void page(int idx){runOnUiThread(()->render(idx));}
+ @JavascriptInterface public void share(String s){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,s);startActivity(Intent.createChooser(i,"Teklifi paylaş"));});}
+ @JavascriptInterface public void export(String s){runOnUiThread(()->{pending=s;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/pdf");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Burser-teklif.pdf");startActivityForResult(i,EXPORT);});}
+ }
+ void js(String fn,String data){web.evaluateJavascript(fn+"("+JSONObject.quote(data)+")",null);}
+ @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;try{if(req==PICK){pdfFile=new File(getCacheDir(),"selected.pdf");try(InputStream in=getContentResolver().openInputStream(data.getData());OutputStream out=new FileOutputStream(pdfFile)){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}render(0);}else if(req==EXPORT){android.graphics.pdf.PdfDocument doc=new android.graphics.pdf.PdfDocument();try(OutputStream out=getContentResolver().openOutputStream(data.getData())){android.graphics.pdf.PdfDocument.Page page=doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());Canvas c=page.getCanvas();Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0xff08294c);p.setTextSize(23);c.drawText("BURSER DOMING STUDIO",35,55,p);p.setColor(Color.BLACK);p.setTextSize(13);int y=95;for(String line:pending.split("\n")){c.drawText(line,35,y,p);y+=25;}doc.finishPage(page);doc.writeTo(out);}finally{doc.close();}js("notice","PDF teklif kaydedildi.");}}catch(Exception e){js("notice","İşlem açılamadı: "+e.getMessage());}}
+ void render(int idx){if(pdfFile==null)return;try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdfFile,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(fd)){if(idx<0||idx>=r.getPageCount())return;try(PdfRenderer.Page p=r.openPage(idx)){int pw=p.getWidth(),ph=p.getHeight();float scale=1500f/Math.max(pw,ph);int w=Math.max(1,Math.round(pw*scale)),h=Math.max(1,Math.round(ph*scale));Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);int l=w,t=h,rr=-1,bb=-1;int[] line=new int[w];for(int y=0;y<h;y++){b.getPixels(line,0,w,0,y,w,1);for(int x=0;x<w;x++){int q=line[x];if(Color.red(q)<242||Color.green(q)<242||Color.blue(q)<242){l=Math.min(l,x);t=Math.min(t,y);rr=Math.max(rr,x);bb=Math.max(bb,y);}}}ByteArrayOutputStream bytes=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.PNG,100,bytes);b.recycle();JSONObject j=new JSONObject();j.put("image","data:image/png;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));j.put("width",pw*25.4/72);j.put("height",ph*25.4/72);j.put("page",idx);j.put("count",r.getPageCount());j.put("x",rr<0?0:(double)l/w);j.put("y",rr<0?0:(double)t/h);j.put("w",rr<0?1:(double)(rr-l+1)/w);j.put("h",rr<0?1:(double)(bb-t+1)/h);js("loadPage",j.toString());}}catch(Exception e){js("notice","PDF okunamadı: "+e.getMessage());}}
+}
